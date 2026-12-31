@@ -27,6 +27,7 @@ import {
 } from 'lucide-react';
 import { AlarmCreatorModal } from '@/components/dashboard/AlarmCreatorModal';
 import { ConnectionsModal } from '@/components/dashboard/ConnectionsModal';
+import { createClient } from '@/lib/supabase/client';
 import type {
   DemoHolding,
   InvestmentAlarm,
@@ -108,6 +109,7 @@ export function DashboardShell({
   } | null>(null);
 
   const [nowMs, setNowMs] = useState<number | null>(null);
+  const [realtimeConnected, setRealtimeConnected] = useState(false);
 
   useEffect(() => {
     const tick = () => setNowMs(Date.now());
@@ -118,6 +120,64 @@ export function DashboardShell({
       clearInterval(interval);
     };
   }, []);
+
+  // Auto-sync Web Dashboard whenever alarms or approvals are updated from Telegram
+  useEffect(() => {
+    const supabase = createClient();
+    const triggerRefresh = () => {
+      startTransition(() => {
+        router.refresh();
+      });
+    };
+
+    const channel = supabase
+      .channel(`coincue-live-${profile.id}`)
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'investment_alarms',
+          filter: `user_id=eq.${profile.id}`,
+        },
+        triggerRefresh
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'investment_executions',
+          filter: `user_id=eq.${profile.id}`,
+        },
+        triggerRefresh
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'profiles',
+          filter: `id=eq.${profile.id}`,
+        },
+        triggerRefresh
+      )
+      .subscribe((status) => {
+        setRealtimeConnected(status === 'SUBSCRIBED');
+      });
+
+    // Visibility-aware fallback sync in case network blocks WebSockets
+    const poll = setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        triggerRefresh();
+      }
+    }, 10_000);
+
+    return () => {
+      clearInterval(poll);
+      void supabase.removeChannel(channel);
+    };
+  }, [profile.id, router]);
 
   function refreshDashboard() {
     startTransition(() => {
@@ -540,11 +600,23 @@ export function DashboardShell({
         <section className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h2 className="text-lg font-bold text-white">
-                Your Investment Alarms
-              </h2>
-              <p className="text-xs text-slate-400">
-                Customize coin, dollar amount, schedule, repeat limit, and pre-buy approval
+              <div className="flex items-center gap-2.5">
+                <h2 className="text-lg font-bold text-white">
+                  Your Investment Alarms
+                </h2>
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/25 text-[11px] font-medium text-emerald-300">
+                  <span
+                    className={`h-1.5 w-1.5 rounded-full ${
+                      realtimeConnected
+                        ? 'bg-emerald-400 animate-pulse'
+                        : 'bg-cyan-400'
+                    }`}
+                  />
+                  Live Telegram Sync
+                </span>
+              </div>
+              <p className="text-xs text-slate-400 mt-0.5">
+                Set here or just type any time in @coinnnnnnnBot on Telegram (e.g. &quot;10:30 PM&quot; or &quot;SOL 50 9:30 AM&quot;) — updates automatically!
               </p>
             </div>
 
