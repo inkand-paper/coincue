@@ -3,7 +3,7 @@ function getBotToken(): string | null {
   return token && token.length > 10 ? token : null;
 }
 
-function escapeHtml(input: string): string {
+export function escapeTelegramHtml(input: string): string {
   return input
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
@@ -53,15 +53,20 @@ async function callTelegramApi<T>(
 
 export async function sendTelegramText(
   chatId: string,
-  htmlText: string
+  htmlText: string,
+  inlineButtons?: Array<Array<{ text: string; url?: string; callback_data?: string; web_app?: { url: string } }>>
 ): Promise<number | null> {
   if (!getBotToken()) return null;
-  const msg = await callTelegramApi<{ message_id: number }>('sendMessage', {
+  const payload: Record<string, unknown> = {
     chat_id: chatId,
     text: htmlText,
     parse_mode: 'HTML',
     disable_web_page_preview: true,
-  });
+  };
+  if (inlineButtons && inlineButtons.length > 0) {
+    payload.reply_markup = { inline_keyboard: inlineButtons };
+  }
+  const msg = await callTelegramApi<{ message_id: number }>('sendMessage', payload);
   return msg.message_id;
 }
 
@@ -90,11 +95,11 @@ export async function sendApprovalPromptTelegram(params: {
   const text = [
     `🔔 <b>CoinCue Investment Alarm</b>`,
     `━━━━━━━━━━━━━━━━━━`,
-    `📌 <b>Alarm:</b> ${escapeHtml(params.alarmName)}`,
-    `🪙 <b>Asset:</b> <b>${escapeHtml(params.baseAsset)}/USDT</b> (${modeLabel})`,
+    `📌 <b>Alarm:</b> ${escapeTelegramHtml(params.alarmName)}`,
+    `🪙 <b>Asset:</b> <b>${escapeTelegramHtml(params.baseAsset)}/USDT</b> (${modeLabel})`,
     `💵 <b>Amount:</b> $${params.amountUsdt.toFixed(2)} USDT`,
     `📈 <b>Live Price:</b> $${formatPrice(params.livePrice)}`,
-    `📦 <b>Est. Receive:</b> ~${estQty.toFixed(6)} ${escapeHtml(params.baseAsset)}`,
+    `📦 <b>Est. Receive:</b> ~${estQty.toFixed(6)} ${escapeTelegramHtml(params.baseAsset)}`,
     `🔁 <b>Schedule:</b> ${progressLabel}`,
     `⏳ <b>Approval Window:</b> ${params.expiryMinutes} minutes`,
     ``,
@@ -117,6 +122,12 @@ export async function sendApprovalPromptTelegram(params: {
             callback_data: `skip:${params.publicToken}`,
           },
         ],
+        [
+          {
+            text: '📊 Open CoinCue Dashboard',
+            url: 'https://coincue.vercel.app/dashboard',
+          },
+        ],
       ],
     },
   });
@@ -136,7 +147,16 @@ export async function updateTelegramPromptAfterDecision(params: {
       message_id: params.messageId,
       text: params.htmlText,
       parse_mode: 'HTML',
-      reply_markup: { inline_keyboard: [] },
+      reply_markup: {
+        inline_keyboard: [
+          [
+            {
+              text: '📊 View Portfolio on CoinCue',
+              url: 'https://coincue.vercel.app/dashboard',
+            },
+          ],
+        ],
+      },
     });
   } catch {
     // Message may already have been edited or deleted by user
@@ -187,15 +207,15 @@ export function buildExecutionResultTelegramHtml(params: {
         ? `⚡ <b>Auto-Investment Executed</b>`
         : `✅ <b>Investment Approved &amp; Executed</b>`,
       `━━━━━━━━━━━━━━━━━━`,
-      `📌 <b>Alarm:</b> ${escapeHtml(params.alarmName)}`,
-      `🪙 <b>Bought:</b> <b>${(params.executedQuantity ?? 0).toFixed(6)} ${escapeHtml(params.baseAsset)}</b>`,
+      `📌 <b>Alarm:</b> ${escapeTelegramHtml(params.alarmName)}`,
+      `🪙 <b>Bought:</b> <b>${(params.executedQuantity ?? 0).toFixed(6)} ${escapeTelegramHtml(params.baseAsset)}</b>`,
       `💵 <b>Spent:</b> $${params.amountUsdt.toFixed(2)} USDT`,
       `📈 <b>Fill Price:</b> $${formatPrice(params.executedPrice ?? 0)}`,
       `🏦 <b>Account:</b> ${modeLabel}`,
       `🔁 <b>Completed Runs:</b> ${runText}`,
     ];
     if (params.orderId) {
-      lines.push(`🧾 <b>Order ID:</b> <code>${escapeHtml(params.orderId)}</code>`);
+      lines.push(`🧾 <b>Order ID:</b> <code>${escapeTelegramHtml(params.orderId)}</code>`);
     }
     if (params.alarmCompleted) {
       lines.push(``, `🎉 <b>All ${params.maxRuns} scheduled investments for this alarm are now complete!</b>`);
@@ -207,8 +227,8 @@ export function buildExecutionResultTelegramHtml(params: {
     return [
       `⏭️ <b>Investment Skipped</b>`,
       `━━━━━━━━━━━━━━━━━━`,
-      `📌 <b>Alarm:</b> ${escapeHtml(params.alarmName)}`,
-      `🪙 <b>Asset:</b> ${escapeHtml(params.baseAsset)}/USDT ($${params.amountUsdt.toFixed(2)})`,
+      `📌 <b>Alarm:</b> ${escapeTelegramHtml(params.alarmName)}`,
+      `🪙 <b>Asset:</b> ${escapeTelegramHtml(params.baseAsset)}/USDT ($${params.amountUsdt.toFixed(2)})`,
       `No funds were spent. Your alarm remains active for the next scheduled cue.`,
     ].join('\n');
   }
@@ -217,8 +237,8 @@ export function buildExecutionResultTelegramHtml(params: {
     return [
       `⏰ <b>Approval Window Expired</b>`,
       `━━━━━━━━━━━━━━━━━━`,
-      `📌 <b>Alarm:</b> ${escapeHtml(params.alarmName)}`,
-      `🪙 <b>Asset:</b> ${escapeHtml(params.baseAsset)}/USDT ($${params.amountUsdt.toFixed(2)})`,
+      `📌 <b>Alarm:</b> ${escapeTelegramHtml(params.alarmName)}`,
+      `🪙 <b>Asset:</b> ${escapeTelegramHtml(params.baseAsset)}/USDT ($${params.amountUsdt.toFixed(2)})`,
       `No order was placed because the approval window expired (protecting you from stale prices).`,
     ].join('\n');
   }
@@ -226,9 +246,9 @@ export function buildExecutionResultTelegramHtml(params: {
   return [
     `⚠️ <b>Investment Failed</b>`,
     `━━━━━━━━━━━━━━━━━━`,
-    `📌 <b>Alarm:</b> ${escapeHtml(params.alarmName)}`,
-    `🪙 <b>Asset:</b> ${escapeHtml(params.baseAsset)}/USDT ($${params.amountUsdt.toFixed(2)})`,
-    `❌ <b>Reason:</b> ${escapeHtml(params.errorMessage ?? 'Exchange rejected order')}`,
+    `📌 <b>Alarm:</b> ${escapeTelegramHtml(params.alarmName)}`,
+    `🪙 <b>Asset:</b> ${escapeTelegramHtml(params.baseAsset)}/USDT ($${params.amountUsdt.toFixed(2)})`,
+    `❌ <b>Reason:</b> ${escapeTelegramHtml(params.errorMessage ?? 'Exchange rejected order')}`,
   ].join('\n');
 }
 
