@@ -1,0 +1,86 @@
+name: CoinCue CI/CD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  quality-and-build:
+    name: Typecheck, Lint & Production Build
+    runs-on: ubuntu-latest
+    env:
+      NEXT_PUBLIC_SUPABASE_URL: https://placeholder.supabase.co
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: sb_publishable_placeholder
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: TypeScript typecheck
+        run: npx tsc --noEmit
+
+      - name: Run ESLint
+        run: npm run lint
+
+      - name: Verify Next.js production build
+        run: npm run build
+
+  deploy-vercel-cli:
+    name: Deploy to Vercel (Optional CLI Prebuilt Gate)
+    needs: quality-and-build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    env:
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+    steps:
+      - name: Check if Vercel CLI secrets are configured
+        id: check_secrets
+        run: |
+          if [ -n "$VERCEL_TOKEN" ] && [ -n "$VERCEL_ORG_ID" ] && [ -n "$VERCEL_PROJECT_ID" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "Vercel Git Integration handles automatic deployment; skipping CLI prebuilt step."
+          fi
+
+      - name: Checkout repository
+        if: steps.check_secrets.outputs.enabled == 'true'
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        if: steps.check_secrets.outputs.enabled == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Install Vercel CLI
+        if: steps.check_secrets.outputs.enabled == 'true'
+        run: npm install -g vercel@51.7.0
+
+      - name: Pull Vercel production environment
+        if: steps.check_secrets.outputs.enabled == 'true'
+        run: vercel pull --yes --environment=production
+
+      - name: Build production bundle
+        if: steps.check_secrets.outputs.enabled == 'true'
+        run: vercel build --prod
+
+      - name: Deploy prebuilt artifact to production
+        if: steps.check_secrets.outputs.enabled == 'true'
+        run: vercel deploy --prebuilt --prod --yes

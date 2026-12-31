@@ -1,0 +1,14 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "functions": {
+    "src/app/api/schedules/check-alarms/route.ts": {
+      "experimentalTriggers": [{ "type": "schedule/v1beta" }]
+    }
+  },
+  "schedules": {
+    "coincue-alarm-sweep": {
+      "schedule": "*/15 * * * *",
+      "function": "api/schedules/check-alarms"
+    }
+  }
+}
